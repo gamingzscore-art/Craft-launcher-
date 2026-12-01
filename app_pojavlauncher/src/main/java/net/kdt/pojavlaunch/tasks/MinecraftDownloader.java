@@ -90,8 +90,8 @@ public class MinecraftDownloader {
             try {
                 if(isLocalProfile || !isOnline) {
                     // Local accounts (and offline sessions) never download anything. They can only
-                    // launch versions that are already installed, so make sure that the version
-                    // and everything it inherits from has usable metadata on disk.
+                    // launch versions that are already installed, so make sure the complete local
+                    // installation and its inheritance chain are usable.
                     Exception validationFailure = null;
                     try {
                         validateLocalVersionChain(realVersion);
@@ -107,8 +107,8 @@ public class MinecraftDownloader {
                         listener.onDownloadFailed(createLocalVersionError(realVersion, validationFailure));
                     }
                 }else {
-                downloadGame(activity, version, realVersion);
-                listener.onDownloadDone();
+                    downloadGame(activity, version, realVersion);
+                    listener.onDownloadDone();
                 }
             }catch (Exception e) {
                 listener.onDownloadFailed(e);
@@ -149,6 +149,10 @@ public class MinecraftDownloader {
      * the missing version installed.
      */
     private String getReinstallHint() {
+        if(isLocalProfile) {
+            return "Local Accounts can launch installed files only. Install or repair this version "
+                    + "through the launcher's authorized account flow.";
+        }
         return !isOnline
                 ? "Please ensure you have an internet connection"
                 : "Please try again on your Microsoft Account";
@@ -167,7 +171,6 @@ public class MinecraftDownloader {
             message = versionException.getMessage();
             if(versionException.isReinstallable()) message += " " + getReinstallHint();
         } else {
-            // Something unexpected happened, fall back to the generic message.
             message = realVersion + " is not currently installed. " + getReinstallHint();
         }
         return new RuntimeException(message, cause);
@@ -175,41 +178,24 @@ public class MinecraftDownloader {
 
     /**
      * Verify that a locally installed version can be launched without downloading anything.
-     * Checks the version's JSON and then follows the "inheritsFrom" chain (for example
-     * a modded version inheriting from a vanilla one), checking every JSON on the way.
-     * This does not download anything and does not skip any account or ownership check.
+     * Checks version JSON, client JARs, libraries, assets, logging configuration and inherited
+     * versions using the read-only local installation validator.
+     * This does not download anything and does not skip account or ownership checks.
      * @param versionId The version ID that is going to be launched
-     * @throws LocalVersionException if a JSON is missing, empty, invalid, or if the inheritance
-     *                               chain is circular
+     * @throws LocalVersionException if the local installation is missing or invalid
      */
     private void validateLocalVersionChain(String versionId) throws LocalVersionException {
-        // Insertion-ordered so the chain can be printed in a readable way.
-        Set<String> visitedVersions = new LinkedHashSet<>();
-        String currentId = versionId;
-        String neededBy = null;
-
-        while(true) {
-            if(!visitedVersions.add(currentId)) {
-                // We got to a version that we have already seen, which means that going further
-                // would never end.
-                throw new LocalVersionException("Circular version inheritance detected: "
-                        + describeInheritanceChain(visitedVersions, currentId), false);
-            }
-
-            JMinecraftVersionList.Version metadata = readLocalVersionMetadata(currentId, neededBy);
-
-            String parentId = metadata.inheritsFrom;
-            // No (or empty) inheritsFrom means that this is the last version of the chain.
-            if(!Tools.isValidString(parentId)) return;
-
-            // The parent ID is used to build a path, so it must be a plain version ID.
-            if(!isPlainVersionId(parentId)) {
-                throw new LocalVersionException("The version " + currentId
-                        + " has an invalid \"inheritsFrom\" value.", false);
-            }
-
-            neededBy = currentId;
-            currentId = parentId;
+        try {
+            new LocalVersionInstallValidator(
+                    new File(Tools.DIR_HOME_VERSION),
+                    new File(Tools.DIR_HOME_LIBRARY),
+                    new File(Tools.ASSETS_PATH),
+                    new File(Tools.OBSOLETE_RESOURCES_PATH),
+                    new File(Tools.DIR_GAME_NEW),
+                    new File(Tools.DIR_DATA, "security")
+            ).validate(versionId);
+        } catch (LocalVersionInstallValidator.ValidationException e) {
+            throw new LocalVersionException(e.getMessage(), true, e);
         }
     }
 
@@ -219,7 +205,7 @@ public class MinecraftDownloader {
      * @param neededBy The ID of the version that inherits from this version, or null if this is the
      *                 version that was requested to be launched
      * @return the parsed metadata, never null
-     * @throws LocalVersionException if the JSON is missing, unreadable, empty or invalid
+     * @throws LocalVersionException if the JSON is missing, empty, unreadable or invalid
      */
     private JMinecraftVersionList.Version readLocalVersionMetadata(String versionId, @Nullable String neededBy) throws LocalVersionException {
         File jsonFile = createGameJsonPath(versionId);
@@ -260,7 +246,6 @@ public class MinecraftDownloader {
             throw new LocalVersionException("The version metadata of " + description
                     + " is not valid JSON.", true, e);
         }
-        // Gson returns null for a JSON "null" literal, so make sure that we have a real object.
         if(metadata == null) {
             throw new LocalVersionException("The version metadata of " + description
                     + " is not valid JSON.", true);
@@ -435,7 +420,7 @@ public class MinecraftDownloader {
         });
         return Tools.GLOBAL_GSON.fromJson(Tools.read(targetFile), JAssets.class);
     }
-    
+
     private MinecraftClientInfo getClientInfo(JMinecraftVersionList.Version verInfo) {
         Map<String, MinecraftClientInfo> downloads = verInfo.downloads;
         if(downloads == null) return null;
@@ -467,7 +452,6 @@ public class MinecraftDownloader {
 
         JAssets assets = downloadAssetsIndex(verInfo);
         if(assets != null) scheduleAssetDownloads(assets);
-
 
         MinecraftClientInfo minecraftClientInfo = getClientInfo(verInfo);
         if(minecraftClientInfo != null) scheduleGameJarDownload(minecraftClientInfo, versionName);
@@ -565,7 +549,7 @@ public class MinecraftDownloader {
             );
         }
     }
-    
+
     private void scheduleAssetDownloads(JAssets assets) throws IOException {
         Map<String, JAssetInfo> assetObjects = assets.objects;
         if(assetObjects == null) return;
@@ -655,9 +639,7 @@ public class MinecraftDownloader {
                     mDownloadClass, mTargetUrl + ".sha1"
             );
             if(!Tools.isValidString(downloadedHash)) return null;
-            // Ensure that we don't have leading/trailing whitespaces before checking hash length
             downloadedHash = downloadedHash.trim();
-            // SHA1 is made up of 20 bytes, which means 40 hexadecimal digits, which means 40 chars
             if(downloadedHash.length() != 40) return null;
             return downloadedHash;
         }
@@ -674,7 +656,7 @@ public class MinecraftDownloader {
             File cacheFile = new File(sha1CacheDir.getAbsolutePath() + FileUtils.getFileName(mTargetUrl) + ".sha");
 
             // Only use cache when its offline. No point in having cache invalidation now!
-            if (!isOnline || !LauncherPreferences.PREF_CHECK_LIBRARY_SHA) { // Well not only offlines..this setting speeds up launch times at least!
+            if (!isOnline || !LauncherPreferences.PREF_CHECK_LIBRARY_SHA) {
                 try (BufferedReader cacheFileReader = new BufferedReader(new FileReader(cacheFile))) {
                     mTargetSha1 = cacheFileReader.readLine();
                     if (mTargetSha1 != null) {
@@ -706,7 +688,7 @@ public class MinecraftDownloader {
                 Log.i("MinecraftDownloader", "Got hash: " + resultHash + " for " + FileUtils.getFileName(mTargetUrl));
                 mTargetSha1 = resultHash;
                 if (!sha1CacheDir.exists()) {
-                    sha1CacheDir.mkdir(); // If mkdir() fails, something went wrong with initializing /data/data/. mkdirs() isn't used on purpose
+                    sha1CacheDir.mkdir();
                 }
                 try (FileWriter writeHash = new FileWriter(cacheFile)) {
                     Log.i("MinecraftDownloader", "Saving hash: " + resultHash + " for " + FileUtils.getFileName(mTargetUrl) + " to " + cacheFile);
@@ -732,13 +714,12 @@ public class MinecraftDownloader {
             if(Tools.isValidString(mTargetSha1)) {
                 verifyFileSha1();
             }else {
-                mTargetSha1 = null; // Nullify SHA1 as DownloadUtils.ensureSha1 only checks for null,
-                                    // not for string validity
+                mTargetSha1 = null;
                 if(mTargetPath.exists()) finishWithoutDownloading();
                 else downloadFile();
             }
         }
-        
+
         private void verifyFileSha1() throws Exception {
             if(mTargetPath.isFile() && mTargetPath.canRead() && Tools.compareSHA1(mTargetPath, mTargetSha1)) {
                 finishWithoutDownloading();
@@ -748,7 +729,7 @@ public class MinecraftDownloader {
                 downloadFile();
             }
         }
-        
+
         private void downloadFile() throws Exception {
             try {
                 DownloadUtils.ensureSha1(mTargetPath, mTargetSha1, () -> {
