@@ -2,8 +2,8 @@ package net.kdt.pojavlaunch.tasks;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -16,10 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/**
- * Read-only validation of an already-installed Minecraft version. This class deliberately has no
- * Activity or network dependencies: local/offline launches must never repair files by downloading.
- */
+/** Read-only validation of an installed version; this class never performs network or UI work. */
 public final class LocalVersionInstallValidator {
     private static final Pattern SHA1_PATTERN = Pattern.compile("[0-9a-fA-F]{40}");
 
@@ -41,19 +38,21 @@ public final class LocalVersionInstallValidator {
         this.securityDirectory = securityDirectory;
     }
 
-    /** Validate all launch-critical files described by the installed version metadata. */
     public void validate(String requestedVersionId) throws ValidationException {
         requireSafeId(requestedVersionId, "requested version");
         Set<String> visited = new HashSet<>();
         String currentId = requestedVersionId;
         String inheritedBy = null;
+        StringBuilder chain = new StringBuilder();
 
         while (true) {
             requireSafeId(currentId, "version");
             if (!visited.add(currentId)) {
                 throw new ValidationException("Circular version inheritance detected: "
-                        + String.join(" -> ", visited) + " -> " + currentId + ".");
+                        + chain.append(currentId) + ".");
             }
+            if (chain.length() > 0) chain.append(" -> ");
+            chain.append(currentId);
 
             JsonObject metadata = readMetadata(currentId, inheritedBy);
             validateClientJar(currentId);
@@ -72,28 +71,26 @@ public final class LocalVersionInstallValidator {
     private JsonObject readMetadata(String versionId, String inheritedBy) throws ValidationException {
         File jsonFile = child(versionsDirectory, versionId + File.separator + versionId + ".json",
                 "version metadata path");
-        String reason = inheritedBy == null
+        String description = inheritedBy == null
                 ? "Minecraft version " + versionId
                 : "Minecraft version " + versionId + " required by " + inheritedBy;
         if (!jsonFile.isFile()) {
-            throw missingFile(reason + " metadata is missing", true);
+            throw missingFile(description + " metadata is missing");
         }
         if (!jsonFile.canRead()) {
-            throw new ValidationException(reason + " metadata cannot be read.");
+            throw new ValidationException(description + " metadata cannot be read.");
         }
         if (jsonFile.length() == 0) {
-            throw new ValidationException(reason + " metadata is empty.");
+            throw new ValidationException(description + " metadata is empty.");
         }
-
         try {
-            String content = readUtf8(jsonFile);
-            JsonElement parsed = new JsonParser().parse(content);
+            JsonElement parsed = new JsonParser().parse(readUtf8(jsonFile));
             if (parsed == null || !parsed.isJsonObject()) {
-                throw new ValidationException(reason + " metadata is not a JSON object.");
+                throw new ValidationException(description + " metadata is not a JSON object.");
             }
             return parsed.getAsJsonObject();
         } catch (IOException | JsonParseException | IllegalStateException e) {
-            throw new ValidationException(reason + " metadata is invalid or unreadable.", e);
+            throw new ValidationException(description + " metadata is invalid or unreadable.", e);
         }
     }
 
@@ -109,47 +106,38 @@ public final class LocalVersionInstallValidator {
         if (!librariesElement.isJsonArray()) {
             throw new ValidationException("The libraries list for " + versionId + " is invalid.");
         }
-
         for (JsonElement libraryElement : librariesElement.getAsJsonArray()) {
             if (libraryElement == null || !libraryElement.isJsonObject()) continue;
             JsonObject library = libraryElement.getAsJsonObject();
             String name = optionalString(library, "name");
-            if (name == null || name.trim().isEmpty()) continue;
-
-            // MinecraftDownloader.scheduleLibraryDownloads() intentionally uses bundled LWJGL.
-            if (name.startsWith("org.lwjgl")) continue;
+            if (name == null || name.trim().isEmpty() || name.startsWith("org.lwjgl")) continue;
 
             JsonObject downloads = objectOrNull(library.get("downloads"));
-            if (downloads != null) {
-                JsonObject artifact = objectOrNull(downloads.get("artifact"));
-                // The downloader treats downloads-without-artifact entries as natives-only and skips
-                // them. Do not make those optional entries block local launch.
-                if (artifact == null) continue;
-                String artifactPath = optionalString(artifact, "path");
-                if (artifactPath == null || artifactPath.isEmpty()) artifactPath = libraryPathFromName(name);
-                File libraryFile = child(librariesDirectory, artifactPath,
-                        "library artifact path in " + versionId);
-                requireNonEmptyFile(libraryFile, "Required library " + name);
-            }
-            // With no downloads/artifact section, MinecraftDownloader marks the legacy fallback
-            // repository download as skippable. Preserve that behavior for local validation.
+            if (downloads == null) continue; // Legacy fallback downloads are skippable in this launcher.
+            JsonObject artifact = objectOrNull(downloads.get("artifact"));
+            if (artifact == null) continue; // natives-only entries are deliberately skipped.
+
+            String artifactPath = optionalString(artifact, "path");
+            if (artifactPath == null || artifactPath.isEmpty()) artifactPath = libraryPathFromName(name);
+            File libraryFile = child(librariesDirectory, artifactPath,
+                    "library artifact path in " + versionId);
+            requireNonEmptyFile(libraryFile, "Required library " + name);
         }
     }
 
     private void validateAssets(JsonObject metadata, String versionId) throws ValidationException {
         JsonObject assetIndex = objectOrNull(metadata.get("assetIndex"));
-        if (assetIndex == null) return; // Old metadata may rely on legacy assets without an index.
+        if (assetIndex == null) return; // Old metadata may use legacy assets without an index.
         String assetVersion = optionalString(metadata, "assets");
         if (assetVersion == null || assetVersion.isEmpty()) assetVersion = optionalString(assetIndex, "id");
         if (assetVersion == null || assetVersion.isEmpty()) {
             throw new ValidationException("The asset index identifier for " + versionId + " is missing.");
         }
         requireSafeId(assetVersion, "asset index identifier for " + versionId);
-
         File indexFile = child(assetsDirectory, "indexes" + File.separator + assetVersion + ".json",
                 "asset index path");
         if (!indexFile.isFile() || !indexFile.canRead() || indexFile.length() == 0) {
-            throw missingFile("Asset index " + assetVersion + " for " + versionId + " is missing or empty", true);
+            throw missingFile("Asset index " + assetVersion + " for " + versionId + " is missing or empty");
         }
 
         JsonObject index;
@@ -162,9 +150,9 @@ public final class LocalVersionInstallValidator {
         } catch (IOException | JsonParseException | IllegalStateException e) {
             throw new ValidationException("Asset index " + assetVersion + " is invalid or unreadable.", e);
         }
-
         JsonObject objects = objectOrNull(index.get("objects"));
-        if (objects == null) return;
+        if (objects == null) throw new ValidationException("Asset index " + assetVersion + " has no objects map.");
+
         boolean virtual = booleanValue(index, "virtual");
         boolean mapToResources = booleanValue(index, "map_to_resources");
         for (Map.Entry<String, JsonElement> objectEntry : objects.entrySet()) {
@@ -178,20 +166,17 @@ public final class LocalVersionInstallValidator {
                 throw new ValidationException("Asset index " + assetVersion + " contains an invalid hash for "
                         + objectEntry.getKey() + ".");
             }
-
             File assetFile;
             if (virtual || mapToResources) {
-                String basePath = mapToResources ? "" : "";
                 File baseDirectory = mapToResources ? resourcesDirectory : assetsDirectory;
                 assetFile = child(baseDirectory, objectEntry.getKey(), "asset name");
             } else {
-                String relativePath = "objects" + File.separator + hash.substring(0, 2)
-                        + File.separator + hash;
-                assetFile = child(assetsDirectory, relativePath, "asset object path");
+                assetFile = child(assetsDirectory, "objects" + File.separator + hash.substring(0, 2)
+                        + File.separator + hash, "asset object path");
             }
             if (!assetFile.isFile()) {
                 throw missingFile("Asset object " + objectEntry.getKey() + " (" + hash
-                        + ") is missing for " + versionId, true);
+                        + ") is missing for " + versionId);
             }
         }
     }
@@ -207,8 +192,7 @@ public final class LocalVersionInstallValidator {
                 id.replace("client", "log4j-rce-patch"), "logging patch path");
         File loggingFile = child(gameDirectory, id, "logging configuration path");
         if (!internalPatch.isFile() && !loggingFile.isFile()) {
-            throw missingFile("Required logging configuration " + id + " for " + versionId
-                    + " is missing", true);
+            throw missingFile("Required logging configuration " + id + " for " + versionId + " is missing");
         }
     }
 
@@ -219,8 +203,7 @@ public final class LocalVersionInstallValidator {
         try {
             File canonicalRoot = root.getCanonicalFile();
             File candidate = new File(canonicalRoot, relativePath).getCanonicalFile();
-            String rootPath = canonicalRoot.getPath();
-            if (!candidate.getPath().startsWith(rootPath + File.separator)) {
+            if (!candidate.getPath().startsWith(canonicalRoot.getPath() + File.separator)) {
                 throw new ValidationException("Unsafe " + description + ": " + relativePath + ".");
             }
             return candidate;
@@ -251,15 +234,13 @@ public final class LocalVersionInstallValidator {
 
     private static void requireNonEmptyFile(File file, String description) throws ValidationException {
         if (!file.isFile() || !file.canRead() || file.length() == 0) {
-            throw missingFile(description + " is missing or empty", true);
+            throw missingFile(description + " is missing or empty");
         }
     }
 
-    private static ValidationException missingFile(String message, boolean installRequired) {
-        String suffix = installRequired
-                ? ". Local Accounts can launch installed files only; install or repair this version through the launcher's authorized account flow."
-                : ".";
-        return new ValidationException(message + suffix);
+    private static ValidationException missingFile(String message) {
+        return new ValidationException(message
+                + ". Local Accounts can launch installed files only; install or repair this version through the launcher's authorized account flow.");
     }
 
     private static JsonObject objectOrNull(JsonElement element) {
@@ -290,12 +271,7 @@ public final class LocalVersionInstallValidator {
     }
 
     public static final class ValidationException extends Exception {
-        ValidationException(String message) {
-            super(message);
-        }
-
-        ValidationException(String message, Throwable cause) {
-            super(message, cause);
-        }
+        ValidationException(String message) { super(message); }
+        ValidationException(String message, Throwable cause) { super(message, cause); }
     }
 }
