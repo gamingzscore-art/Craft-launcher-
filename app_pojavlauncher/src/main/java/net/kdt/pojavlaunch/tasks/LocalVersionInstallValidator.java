@@ -11,6 +11,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -46,21 +48,24 @@ public final class LocalVersionInstallValidator {
         StringBuilder chain = new StringBuilder();
 
         while (true) {
-            requireSafeId(currentId, "version");
             if (!visited.add(currentId)) {
                 throw new ValidationException("Circular version inheritance detected: "
-                        + chain.append(currentId) + ".");
+                        + chain.append(" -> ").append(currentId) + ".");
             }
             if (chain.length() > 0) chain.append(" -> ");
             chain.append(currentId);
 
             JsonObject metadata = readMetadata(currentId, inheritedBy);
-            validateClientJar(currentId);
+            validateClientJar(currentId, metadata);
             validateLibraries(metadata, currentId);
             validateAssets(metadata, currentId);
             validateLogging(metadata, currentId);
 
             String parentId = optionalString(metadata, "inheritsFrom");
+            JsonElement parent = metadata.get("inheritsFrom");
+            if (parent != null && !parent.isJsonNull() && parentId == null) {
+                throw new ValidationException("The inheritsFrom value in " + currentId + " is invalid.");
+            }
             if (parentId == null || parentId.trim().isEmpty()) return;
             requireSafeId(parentId, "inheritsFrom in " + currentId);
             inheritedBy = currentId;
@@ -74,15 +79,9 @@ public final class LocalVersionInstallValidator {
         String description = inheritedBy == null
                 ? "Minecraft version " + versionId
                 : "Minecraft version " + versionId + " required by " + inheritedBy;
-        if (!jsonFile.isFile()) {
-            throw missingFile(description + " metadata is missing");
-        }
-        if (!jsonFile.canRead()) {
-            throw new ValidationException(description + " metadata cannot be read.");
-        }
-        if (jsonFile.length() == 0) {
-            throw new ValidationException(description + " metadata is empty.");
-        }
+        if (!jsonFile.isFile()) throw missingFile(description + " metadata is missing");
+        if (!jsonFile.canRead()) throw new ValidationException(description + " metadata cannot be read.");
+        if (jsonFile.length() == 0) throw new ValidationException(description + " metadata is empty.");
         try {
             JsonElement parsed = new JsonParser().parse(readUtf8(jsonFile));
             if (parsed == null || !parsed.isJsonObject()) {
@@ -94,10 +93,13 @@ public final class LocalVersionInstallValidator {
         }
     }
 
-    private void validateClientJar(String versionId) throws ValidationException {
+    private void validateClientJar(String versionId, JsonObject metadata) throws ValidationException {
         File jar = child(versionsDirectory, versionId + File.separator + versionId + ".jar",
                 "client JAR path");
         requireNonEmptyFile(jar, "Minecraft client JAR for " + versionId);
+        JsonObject downloads = objectOrNull(metadata.get("downloads"));
+        JsonObject client = downloads == null ? null : objectOrNull(downloads.get("client"));
+        verifyDeclaredSha1(jar, optionalString(client, "sha1"), "Minecraft client JAR for " + versionId);
     }
 
     private void validateLibraries(JsonObject metadata, String versionId) throws ValidationException {
@@ -107,27 +109,41 @@ public final class LocalVersionInstallValidator {
             throw new ValidationException("The libraries list for " + versionId + " is invalid.");
         }
         for (JsonElement libraryElement : librariesElement.getAsJsonArray()) {
-            if (libraryElement == null || !libraryElement.isJsonObject()) continue;
+            if (libraryElement == null || !libraryElement.isJsonObject()) {
+                throw new ValidationException("The libraries list for " + versionId + " contains an invalid entry.");
+            }
             JsonObject library = libraryElement.getAsJsonObject();
             String name = optionalString(library, "name");
-            if (name == null || name.trim().isEmpty() || name.startsWith("org.lwjgl")) continue;
+            if (name == null || name.trim().isEmpty()) {
+                throw new ValidationException("A required library in " + versionId + " has no valid name.");
+            }
+            if (name.startsWith("org.lwjgl")) continue; // Bundled by this launcher.
 
             JsonObject downloads = objectOrNull(library.get("downloads"));
-            if (downloads == null) continue; // Legacy fallback downloads are skippable in this launcher.
-            JsonObject artifact = objectOrNull(downloads.get("artifact"));
-            if (artifact == null) continue; // natives-only entries are deliberately skipped.
+            if (downloads == null) continue; // Legacy fallback downloads may be optional in this launcher.
+            JsonElement artifactElement = downloads.get("artifact");
+            if (artifactElement == null || artifactElement.isJsonNull()) continue; // Natives-only entry.
+            JsonObject artifact = objectOrNull(artifactElement);
+            if (artifact == null) {
+                throw new ValidationException("Required library " + name + " has invalid artifact metadata.");
+            }
 
             String artifactPath = optionalString(artifact, "path");
             if (artifactPath == null || artifactPath.isEmpty()) artifactPath = libraryPathFromName(name);
             File libraryFile = child(librariesDirectory, artifactPath,
                     "library artifact path in " + versionId);
             requireNonEmptyFile(libraryFile, "Required library " + name);
+            verifyDeclaredSha1(libraryFile, optionalString(artifact, "sha1"), "Required library " + name);
         }
     }
 
     private void validateAssets(JsonObject metadata, String versionId) throws ValidationException {
-        JsonObject assetIndex = objectOrNull(metadata.get("assetIndex"));
-        if (assetIndex == null) return; // Old metadata may use legacy assets without an index.
+        JsonElement assetIndexElement = metadata.get("assetIndex");
+        if (assetIndexElement == null || assetIndexElement.isJsonNull()) return;
+        JsonObject assetIndex = objectOrNull(assetIndexElement);
+        if (assetIndex == null) {
+            throw new ValidationException("The asset index metadata for " + versionId + " is invalid.");
+        }
         String assetVersion = optionalString(metadata, "assets");
         if (assetVersion == null || assetVersion.isEmpty()) assetVersion = optionalString(assetIndex, "id");
         if (assetVersion == null || assetVersion.isEmpty()) {
@@ -136,9 +152,8 @@ public final class LocalVersionInstallValidator {
         requireSafeId(assetVersion, "asset index identifier for " + versionId);
         File indexFile = child(assetsDirectory, "indexes" + File.separator + assetVersion + ".json",
                 "asset index path");
-        if (!indexFile.isFile() || !indexFile.canRead() || indexFile.length() == 0) {
-            throw missingFile("Asset index " + assetVersion + " for " + versionId + " is missing or empty");
-        }
+        requireNonEmptyFile(indexFile, "Asset index " + assetVersion + " for " + versionId);
+        verifyDeclaredSha1(indexFile, optionalString(assetIndex, "sha1"), "Asset index " + assetVersion);
 
         JsonObject index;
         try {
@@ -174,10 +189,9 @@ public final class LocalVersionInstallValidator {
                 assetFile = child(assetsDirectory, "objects" + File.separator + hash.substring(0, 2)
                         + File.separator + hash, "asset object path");
             }
-            if (!assetFile.isFile()) {
-                throw missingFile("Asset object " + objectEntry.getKey() + " (" + hash
-                        + ") is missing for " + versionId);
-            }
+            requireNonEmptyFile(assetFile, "Asset object " + objectEntry.getKey() + " (" + hash
+                    + ") for " + versionId);
+            verifyDeclaredSha1(assetFile, hash, "Asset object " + objectEntry.getKey());
         }
     }
 
@@ -203,7 +217,7 @@ public final class LocalVersionInstallValidator {
         try {
             File canonicalRoot = root.getCanonicalFile();
             File candidate = new File(canonicalRoot, relativePath).getCanonicalFile();
-            if (!candidate.getPath().startsWith(canonicalRoot.getPath() + File.separator)) {
+            if (!candidate.toPath().startsWith(canonicalRoot.toPath())) {
                 throw new ValidationException("Unsafe " + description + ": " + relativePath + ".");
             }
             return candidate;
@@ -234,8 +248,36 @@ public final class LocalVersionInstallValidator {
 
     private static void requireNonEmptyFile(File file, String description) throws ValidationException {
         if (!file.isFile() || !file.canRead() || file.length() == 0) {
-            throw missingFile(description + " is missing or empty");
+            throw missingFile(description + " is missing, unreadable, or empty");
         }
+    }
+
+    private static void verifyDeclaredSha1(File file, String expected, String description)
+            throws ValidationException {
+        if (expected == null || expected.isEmpty()) return;
+        if (!SHA1_PATTERN.matcher(expected).matches()) {
+            throw new ValidationException(description + " has an invalid SHA-1 in its metadata.");
+        }
+        try (InputStream input = new FileInputStream(file)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-1");
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            String actual = toHex(digest.digest());
+            if (!expected.equalsIgnoreCase(actual)) {
+                throw new ValidationException(description + " is corrupted (SHA-1 mismatch).");
+            }
+        } catch (IOException e) {
+            throw new ValidationException(description + " cannot be read.", e);
+        } catch (NoSuchAlgorithmException e) {
+            throw new ValidationException("SHA-1 verification is unavailable.", e);
+        }
+    }
+
+    private static String toHex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) result.append(String.format("%02x", value & 0xff));
+        return result.toString();
     }
 
     private static ValidationException missingFile(String message) {
