@@ -88,7 +88,7 @@ public class MinecraftDownloader {
 
         sExecutorService.execute(() -> {
             try {
-                if(isLocalProfile || !isOnline) {
+                if( !isOnline) {
                     // Local accounts (and offline sessions) never download anything. They can only
                     // launch versions that are already installed, so make sure the complete local
                     // installation and its inheritance chain are usable.
