@@ -24,6 +24,7 @@ import java.util.Map;
 @Keep
 public class ControlData {
 
+    public static final float MIN_SIZE_DP = 1f;
     public static final int SPECIALBTN_KEYBOARD = -1;
     public static final int SPECIALBTN_TOGGLECTRL = -2;
     public static final int SPECIALBTN_MOUSEPRI = -3;
@@ -253,11 +254,18 @@ public class ControlData {
     }
 
     public float insertDynamicPos(String dynamicPos) {
+        if (dynamicPos == null || dynamicPos.trim().isEmpty()) {
+            throw new IllegalArgumentException("Control position formula is empty");
+        }
         // Insert value to ${variable}
         String insertedPos = JSONUtils.insertSingleJSONValue(dynamicPos, fillConversionMap());
 
         // Calculate, because the dynamic position contains some math equations
-        return calculate(insertedPos);
+        float result = calculate(insertedPos);
+        if (Float.isNaN(result) || Float.isInfinite(result)) {
+            throw new IllegalArgumentException("Control position formula is not finite");
+        }
+        return result;
     }
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
@@ -275,7 +283,7 @@ public class ControlData {
     }
 
     public void setWidth(float widthInPx) {
-        width = Tools.pxToDp(widthInPx);
+        width = Tools.pxToDp(clampSize(widthInPx));
     }
 
     public float getHeight() {
@@ -283,7 +291,19 @@ public class ControlData {
     }
 
     public void setHeight(float heightInPx) {
-        height = Tools.pxToDp(heightInPx);
+        height = Tools.pxToDp(clampSize(heightInPx));
+    }
+
+    public static float getMinimumSizePx() {
+        float minimum = Tools.dpToPx(MIN_SIZE_DP);
+        return minimum > 0 && !Float.isInfinite(minimum) && !Float.isNaN(minimum) ? minimum : 1f;
+    }
+
+    private static float clampSize(float sizeInPx) {
+        if (Float.isNaN(sizeInPx) || Float.isInfinite(sizeInPx) || sizeInPx < getMinimumSizePx()) {
+            return getMinimumSizePx();
+        }
+        return sizeInPx;
     }
 
     /**

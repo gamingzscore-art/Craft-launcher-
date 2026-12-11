@@ -22,13 +22,19 @@ public class LayoutConverter {
 
             if (!layoutJobj.has("version")) { //v1 layout
                 CustomControls layout = LayoutConverter.convertV1Layout(layoutJobj);
-                layout.save(jsonPath);
+                if (!CustomControls.isRuntimeDefaultPath(jsonPath)) {
+                    LayoutSanitizer.sanitizeLayout(layout);
+                    layout.save(jsonPath);
+                }
                 return layout;
             } else {
                 int version = layoutJobj.getInt("version");
                 if (version == 2) {
                     CustomControls layout = LayoutConverter.convertV2Layout(layoutJobj);
-                    layout.save(jsonPath);
+                    if (!CustomControls.isRuntimeDefaultPath(jsonPath)) {
+                        LayoutSanitizer.sanitizeLayout(layout);
+                        layout.save(jsonPath);
+                    }
                     return layout;
                 }
                 if (version == 3 || version == 4 || version == 5) {
@@ -55,15 +61,26 @@ public class LayoutConverter {
      */
     public static CustomControls convertV6_7Layout(JSONObject oldLayoutJson) {
         CustomControls layout = Tools.GLOBAL_GSON.fromJson(oldLayoutJson.toString(), CustomControls.class);
+        if (layout.mJoystickDataList == null) layout.mJoystickDataList = new ArrayList<>();
         for (ControlJoystickData data : layout.mJoystickDataList) {
-            if (data.getHeight() > data.getWidth()) {
+            if (data == null) continue;
+            data.setWidth(data.getWidth());
+            data.setHeight(data.getHeight());
+            float width = data.getWidth();
+            float height = data.getHeight();
+            if (height > width) {
                 // Make the size square, adjust the dynamic position related to height
-                float ratio = data.getHeight() / data.getWidth();
+                float ratio = height / width;
 
-                data.dynamicX = data.dynamicX.replace("${height}", "(" + ratio + " * ${height})");
-                data.dynamicY = data.dynamicY.replace("${height}", "(" + ratio + " * ${height})") +  " + (" + (ratio-1) + " * ${height})";
+                if (data.dynamicX != null) {
+                    data.dynamicX = data.dynamicX.replace("${height}", "(" + ratio + " * ${height})");
+                }
+                if (data.dynamicY != null) {
+                    data.dynamicY = data.dynamicY.replace("${height}", "(" + ratio + " * ${height})")
+                            + " + (" + (ratio - 1) + " * ${height})";
+                }
 
-                data.setHeight(data.getWidth());
+                data.setHeight(width);
             }
         }
         layout.version = 8;

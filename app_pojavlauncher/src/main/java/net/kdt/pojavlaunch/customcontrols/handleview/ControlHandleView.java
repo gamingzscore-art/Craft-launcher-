@@ -13,7 +13,9 @@ import androidx.annotation.Nullable;
 import androidx.core.content.res.ResourcesCompat;
 
 import net.kdt.pojavlaunch.R;
+import net.kdt.pojavlaunch.customcontrols.ControlData;
 import net.kdt.pojavlaunch.customcontrols.buttons.ControlInterface;
+import net.kdt.pojavlaunch.customcontrols.ControlJoystickData;
 
 public class ControlHandleView extends View {
     public ControlHandleView(Context context) {
@@ -72,16 +74,31 @@ public class ControlHandleView extends View {
                 mYOffset = event.getY();
                 break;
             case MotionEvent.ACTION_MOVE:
-                setX(getX() + event.getX() - mXOffset);
-                setY(getY() + event.getY() - mYOffset);
-
-                System.out.println(getX() - mView.getControlView().getX());
-                System.out.println(getY() - mView.getControlView().getY());
-
-
-                mView.getProperties().setWidth(getX() - mView.getControlView().getX());
-                mView.getProperties().setHeight(getY() - mView.getControlView().getY());
-                mView.regenerateDynamicCoordinates();
+                float oldX = mView.getControlView().getX();
+                float oldY = mView.getControlView().getY();
+                float oldWidth = mView.getProperties().getWidth();
+                float oldHeight = mView.getProperties().getHeight();
+                float handleX = getX() + event.getX() - mXOffset;
+                float handleY = getY() + event.getY() - mYOffset;
+                if (Float.isNaN(handleX) || Float.isInfinite(handleX)
+                        || Float.isNaN(handleY) || Float.isInfinite(handleY)) break;
+                setX(handleX);
+                setY(handleY);
+                float width = Math.max(ControlData.getMinimumSizePx(), getX() - mView.getControlView().getX());
+                float height = Math.max(ControlData.getMinimumSizePx(), getY() - mView.getControlView().getY());
+                if (mView.getProperties() instanceof ControlJoystickData) {
+                    width = Math.max(ControlData.getMinimumSizePx(), Math.min(width, height));
+                    height = width;
+                }
+                mView.getProperties().setWidth(width);
+                mView.getProperties().setHeight(height);
+                if (oldWidth != mView.getProperties().getWidth()
+                        || oldHeight != mView.getProperties().getHeight()
+                        || oldX != mView.getControlView().getX()
+                        || oldY != mView.getControlView().getY()) {
+                    mView.regenerateDynamicCoordinates();
+                    mView.getControlLayoutParent().setModified(true);
+                }
                 break;
         }
 
