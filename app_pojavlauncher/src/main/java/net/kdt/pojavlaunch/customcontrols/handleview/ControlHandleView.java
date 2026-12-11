@@ -74,13 +74,16 @@ public class ControlHandleView extends View {
                 mYOffset = event.getY();
                 break;
             case MotionEvent.ACTION_MOVE:
-                setX(getX() + event.getX() - mXOffset);
-                setY(getY() + event.getY() - mYOffset);
-
-                System.out.println(getX() - mView.getControlView().getX());
-                System.out.println(getY() - mView.getControlView().getY());
-
-
+                float oldX = mView.getControlView().getX();
+                float oldY = mView.getControlView().getY();
+                float oldWidth = mView.getProperties().getWidth();
+                float oldHeight = mView.getProperties().getHeight();
+                float handleX = getX() + event.getX() - mXOffset;
+                float handleY = getY() + event.getY() - mYOffset;
+                if (Float.isNaN(handleX) || Float.isInfinite(handleX)
+                        || Float.isNaN(handleY) || Float.isInfinite(handleY)) break;
+                setX(handleX);
+                setY(handleY);
                 float width = Math.max(ControlData.getMinimumSizePx(), getX() - mView.getControlView().getX());
                 float height = Math.max(ControlData.getMinimumSizePx(), getY() - mView.getControlView().getY());
                 if (mView.getProperties() instanceof ControlJoystickData) {
@@ -89,8 +92,13 @@ public class ControlHandleView extends View {
                 }
                 mView.getProperties().setWidth(width);
                 mView.getProperties().setHeight(height);
-                mView.getControlLayoutParent().setModified(true);
-                mView.regenerateDynamicCoordinates();
+                if (oldWidth != mView.getProperties().getWidth()
+                        || oldHeight != mView.getProperties().getHeight()
+                        || oldX != mView.getControlView().getX()
+                        || oldY != mView.getControlView().getY()) {
+                    mView.regenerateDynamicCoordinates();
+                    mView.getControlLayoutParent().setModified(true);
+                }
                 break;
         }
 

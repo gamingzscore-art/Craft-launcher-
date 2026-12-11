@@ -163,6 +163,8 @@ public class EditControlSideDialog extends SideDialogView {
         mNameEditText.setText(data.name);
         mWidthEditText.setText(String.valueOf(data.getWidth()));
         mHeightEditText.setText(String.valueOf(data.getHeight()));
+        mWidthEditText.setError(null);
+        mHeightEditText.setError(null);
 
         mAlphaSeekbar.setProgress((int) (data.opacity * 100));
         mStrokeWidthSeekbar.setProgress((int) data.strokeWidth * 10);
@@ -352,7 +354,10 @@ public class EditControlSideDialog extends SideDialogView {
             if (internalChanges) return;
 
             float width = safeParseFloat(s.toString());
-            if (width >= 0) {
+            if (!isValidDimension(width)) {
+                mWidthEditText.setError(getContext().getString(R.string.customctrl_invalid_dimension));
+            } else {
+                mWidthEditText.setError(null);
                 float oldWidth = mCurrentlyEditedButton.getProperties().getWidth();
                 float oldHeight = mCurrentlyEditedButton.getProperties().getHeight();
                 mCurrentlyEditedButton.getProperties().setWidth(width);
@@ -370,7 +375,10 @@ public class EditControlSideDialog extends SideDialogView {
             if (internalChanges) return;
 
             float height = safeParseFloat(s.toString());
-            if (height >= 0) {
+            if (!isValidDimension(height)) {
+                mHeightEditText.setError(getContext().getString(R.string.customctrl_invalid_dimension));
+            } else {
+                mHeightEditText.setError(null);
                 float oldWidth = mCurrentlyEditedButton.getProperties().getWidth();
                 float oldHeight = mCurrentlyEditedButton.getProperties().getHeight();
                 mCurrentlyEditedButton.getProperties().setHeight(height);
@@ -528,14 +536,18 @@ public class EditControlSideDialog extends SideDialogView {
     }
 
     private float safeParseFloat(String string) {
-        float out = -1; // -1
+        float out = Float.NaN;
         try {
             out = Float.parseFloat(string);
         } catch (NumberFormatException e) {
-            Log.e("EditControlPopup", e.toString());
+            if (!string.isEmpty()) Log.e("EditControlPopup", e.toString());
         }
-        if (Float.isNaN(out) || Float.isInfinite(out)) return -1;
         return out;
+    }
+
+    private boolean isValidDimension(float dimension) {
+        return dimension >= ControlData.getMinimumSizePx()
+                && !Float.isNaN(dimension) && !Float.isInfinite(dimension);
     }
 
     private void markModified() {
