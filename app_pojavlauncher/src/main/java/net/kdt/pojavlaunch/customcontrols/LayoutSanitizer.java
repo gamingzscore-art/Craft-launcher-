@@ -5,8 +5,16 @@ import net.kdt.pojavlaunch.LwjglGlfwKeycode;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.regex.Pattern;
 
 public class LayoutSanitizer {
+    private static final Pattern NON_FINITE_FORMULA_VALUE =
+            Pattern.compile("\\b(?:infinity|nan)\\b", Pattern.CASE_INSENSITIVE);
+
+    private static boolean isSaneFormula(String formula) {
+        return formula != null && !formula.trim().isEmpty()
+                && !NON_FINITE_FORMULA_VALUE.matcher(formula).find();
+    }
 
     private static boolean isSaneData(ControlData controlData, boolean[] madeChanges) {
         if (controlData == null) return false;
@@ -34,13 +42,7 @@ public class LayoutSanitizer {
             madeChanges[0] = true;
         }
 
-        try {
-            controlData.insertDynamicPos(controlData.dynamicX);
-            controlData.insertDynamicPos(controlData.dynamicY);
-            return true;
-        } catch (RuntimeException exception) {
-            return false;
-        }
+        return isSaneFormula(controlData.dynamicX) && isSaneFormula(controlData.dynamicY);
     }
 
     private static boolean isSaneEntry(Object dataEntry, boolean[] madeChanges) {

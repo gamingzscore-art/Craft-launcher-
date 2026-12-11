@@ -70,9 +70,16 @@ public class AsyncAssetManager {
             try {
                 Tools.copyAssetFile(ctx, "options.txt", Tools.DIR_GAME_NEW, false);
 
-                File defaultTemplate = new File(Tools.CTRLMAP_PATH, "new_default.json");
-                if (!defaultTemplate.exists()) {
-                    Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, "new_default.json", false);
+                File runtimeDefault = new File(Tools.CTRLDEF_FILE);
+                File updatedDefault = new File(Tools.CTRLMAP_PATH, "new_default.json");
+                try (InputStream is = ctx.getAssets().open("default.json")) {
+                    String assetSha1 = new String(org.apache.commons.codec.binary.Hex.encodeHex(
+                            org.apache.commons.codec.digest.DigestUtils.sha1(is)));
+                    if (!Tools.compareSHA1(runtimeDefault, assetSha1)) {
+                        Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, "new_default.json", false);
+                    } else if (!updatedDefault.exists() && !runtimeDefault.exists()) {
+                        Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, false);
+                    }
                 }
 
                 Tools.copyAssetFile(ctx, "launcher_profiles.json", Tools.DIR_GAME_NEW, false);
