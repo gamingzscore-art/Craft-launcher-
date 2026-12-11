@@ -355,7 +355,7 @@ public class EditControlSideDialog extends SideDialogView {
 
             float width = safeParseFloat(s.toString());
             if (!isValidDimension(width)) {
-                mWidthEditText.setError(getContext().getString(R.string.customctrl_invalid_dimension));
+                mWidthEditText.setError(mWidthEditText.getContext().getString(R.string.customctrl_invalid_dimension));
             } else {
                 mWidthEditText.setError(null);
                 float oldWidth = mCurrentlyEditedButton.getProperties().getWidth();
@@ -376,7 +376,7 @@ public class EditControlSideDialog extends SideDialogView {
 
             float height = safeParseFloat(s.toString());
             if (!isValidDimension(height)) {
-                mHeightEditText.setError(getContext().getString(R.string.customctrl_invalid_dimension));
+                mHeightEditText.setError(mHeightEditText.getContext().getString(R.string.customctrl_invalid_dimension));
             } else {
                 mHeightEditText.setError(null);
                 float oldWidth = mCurrentlyEditedButton.getProperties().getWidth();
