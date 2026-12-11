@@ -86,6 +86,8 @@
     <string name="global_clone">Clone</string>
     <string name="global_restart">Restart</string>
     <string name="global_save">Save</string>
+    <string name="global_discard">Discard</string>
+    <string name="customctrl_unsaved_changes">Save changes to this layout before loading another one?</string>
     <string name="global_unpacking">Unpacking %s</string>
     <string name="global_error_field_empty">This field can\'t be empty</string>
     <string name="global_waiting">Wait</string>

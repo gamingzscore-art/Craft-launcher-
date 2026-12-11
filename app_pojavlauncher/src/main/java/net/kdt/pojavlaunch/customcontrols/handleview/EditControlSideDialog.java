@@ -28,6 +28,7 @@ import net.kdt.pojavlaunch.colorselector.ColorSelector;
 import net.kdt.pojavlaunch.customcontrols.ControlData;
 import net.kdt.pojavlaunch.customcontrols.ControlDrawerData;
 import net.kdt.pojavlaunch.customcontrols.ControlJoystickData;
+import net.kdt.pojavlaunch.customcontrols.ControlLayout;
 import net.kdt.pojavlaunch.customcontrols.buttons.ControlDrawer;
 import net.kdt.pojavlaunch.customcontrols.buttons.ControlInterface;
 import net.kdt.pojavlaunch.utils.interfaces.SimpleItemSelectedListener;
@@ -338,10 +339,13 @@ public class EditControlSideDialog extends SideDialogView {
         mNameEditText.addTextChangedListener((SimpleTextWatcher) s -> {
             if (internalChanges) return;
 
-            mCurrentlyEditedButton.getProperties().name = s.toString();
+            String name = s.toString();
+            if (name.equals(mCurrentlyEditedButton.getProperties().name)) return;
+            mCurrentlyEditedButton.getProperties().name = name;
 
             // Cheap and unoptimized, doesn't break the abstraction layer
             mCurrentlyEditedButton.setProperties(mCurrentlyEditedButton.getProperties(), false);
+            markModified();
         });
 
         mWidthEditText.addTextChangedListener((SimpleTextWatcher) s -> {
@@ -349,12 +353,16 @@ public class EditControlSideDialog extends SideDialogView {
 
             float width = safeParseFloat(s.toString());
             if (width >= 0) {
+                float oldWidth = mCurrentlyEditedButton.getProperties().getWidth();
+                float oldHeight = mCurrentlyEditedButton.getProperties().getHeight();
                 mCurrentlyEditedButton.getProperties().setWidth(width);
                 if (mCurrentlyEditedButton.getProperties() instanceof ControlJoystickData) {
                     // Joysticks are square
                      mCurrentlyEditedButton.getProperties().setHeight(width);
                 }
                 mCurrentlyEditedButton.updateProperties();
+                if (oldWidth != mCurrentlyEditedButton.getProperties().getWidth()
+                        || oldHeight != mCurrentlyEditedButton.getProperties().getHeight()) markModified();
             }
         });
 
@@ -363,59 +371,86 @@ public class EditControlSideDialog extends SideDialogView {
 
             float height = safeParseFloat(s.toString());
             if (height >= 0) {
+                float oldWidth = mCurrentlyEditedButton.getProperties().getWidth();
+                float oldHeight = mCurrentlyEditedButton.getProperties().getHeight();
                 mCurrentlyEditedButton.getProperties().setHeight(height);
                 if (mCurrentlyEditedButton.getProperties() instanceof ControlJoystickData) {
                     // Joysticks are square
                     mCurrentlyEditedButton.getProperties().setWidth(height);
                 }
                 mCurrentlyEditedButton.updateProperties();
+                if (oldWidth != mCurrentlyEditedButton.getProperties().getWidth()
+                        || oldHeight != mCurrentlyEditedButton.getProperties().getHeight()) markModified();
             }
         });
 
         mSwipeableSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (internalChanges) return;
+            if (mCurrentlyEditedButton.getProperties().isSwipeable == isChecked) return;
             mCurrentlyEditedButton.getProperties().isSwipeable = isChecked;
+            markModified();
         });
         mToggleSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (internalChanges) return;
+            if (mCurrentlyEditedButton.getProperties().isToggle == isChecked) return;
             mCurrentlyEditedButton.getProperties().isToggle = isChecked;
+            markModified();
         });
         mPassthroughSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (internalChanges) return;
+            if (mCurrentlyEditedButton.getProperties().passThruEnabled == isChecked) return;
             mCurrentlyEditedButton.getProperties().passThruEnabled = isChecked;
+            markModified();
         });
         mForwardLockSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (internalChanges) return;
             if(mCurrentlyEditedButton.getProperties() instanceof ControlJoystickData){
-                ((ControlJoystickData) mCurrentlyEditedButton.getProperties()).forwardLock = isChecked;
+                ControlJoystickData data = (ControlJoystickData) mCurrentlyEditedButton.getProperties();
+                if (data.forwardLock != isChecked) {
+                    data.forwardLock = isChecked;
+                    markModified();
+                }
             }
         });
         mAbsoluteTrackingSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (internalChanges) return;
             if(mCurrentlyEditedButton.getProperties() instanceof ControlJoystickData){
-                ((ControlJoystickData) mCurrentlyEditedButton.getProperties()).absolute = isChecked;
+                ControlJoystickData data = (ControlJoystickData) mCurrentlyEditedButton.getProperties();
+                if (data.absolute != isChecked) {
+                    data.absolute = isChecked;
+                    markModified();
+                }
             }
         });
 
         mAlphaSeekbar.setOnSeekBarChangeListener((SimpleSeekBarListener) (seekBar, progress, fromUser) -> {
             if (internalChanges) return;
-            mCurrentlyEditedButton.getProperties().opacity = mAlphaSeekbar.getProgress() / 100f;
+            float opacity = mAlphaSeekbar.getProgress() / 100f;
+            if (mCurrentlyEditedButton.getProperties().opacity == opacity) return;
+            mCurrentlyEditedButton.getProperties().opacity = opacity;
             mCurrentlyEditedButton.getControlView().setAlpha(mAlphaSeekbar.getProgress() / 100f);
             setPercentageText(mAlphaPercentTextView, progress);
+            markModified();
         });
 
         mStrokeWidthSeekbar.setOnSeekBarChangeListener((SimpleSeekBarListener) (seekBar, progress, fromUser) -> {
             if (internalChanges) return;
-            mCurrentlyEditedButton.getProperties().strokeWidth = mStrokeWidthSeekbar.getProgress() / 10F;
+            float strokeWidth = mStrokeWidthSeekbar.getProgress() / 10F;
+            if (mCurrentlyEditedButton.getProperties().strokeWidth == strokeWidth) return;
+            mCurrentlyEditedButton.getProperties().strokeWidth = strokeWidth;
             mCurrentlyEditedButton.setBackground();
             setPercentageText(mStrokePercentTextView, progress);
+            markModified();
         });
 
         mCornerRadiusSeekbar.setOnSeekBarChangeListener((SimpleSeekBarListener) (seekBar, progress, fromUser) -> {
             if (internalChanges) return;
-            mCurrentlyEditedButton.getProperties().cornerRadius = mCornerRadiusSeekbar.getProgress();
+            float cornerRadius = mCornerRadiusSeekbar.getProgress();
+            if (mCurrentlyEditedButton.getProperties().cornerRadius == cornerRadius) return;
+            mCurrentlyEditedButton.getProperties().cornerRadius = cornerRadius;
             mCurrentlyEditedButton.setBackground();
             setPercentageText(mCornerRadiusPercentTextView, progress);
+            markModified();
         });
 
 
@@ -426,10 +461,15 @@ public class EditControlSideDialog extends SideDialogView {
             mKeycodeSpinners[i].setOnItemSelectedListener((SimpleItemSelectedListener) (parent, view, position, id) -> {
                 // Side note, spinner listeners are fired later than all the other ones.
                 // Meaning the internalChanges bool is useless here.
+                int keycode;
                 if (position < mSpecialArray.size()) {
-                    mCurrentlyEditedButton.getProperties().keycodes[finalI] = mKeycodeSpinners[finalI].getSelectedItemPosition() - mSpecialArray.size();
+                    keycode = mKeycodeSpinners[finalI].getSelectedItemPosition() - mSpecialArray.size();
                 } else {
-                    mCurrentlyEditedButton.getProperties().keycodes[finalI] = EfficientAndroidLWJGLKeycode.getValueByIndex(mKeycodeSpinners[finalI].getSelectedItemPosition() - mSpecialArray.size());
+                    keycode = EfficientAndroidLWJGLKeycode.getValueByIndex(mKeycodeSpinners[finalI].getSelectedItemPosition() - mSpecialArray.size());
+                }
+                if (mCurrentlyEditedButton.getProperties().keycodes[finalI] != keycode) {
+                    mCurrentlyEditedButton.getProperties().keycodes[finalI] = keycode;
+                    markModified();
                 }
                 mKeycodeTextviews[finalI].setText((String) mKeycodeSpinners[finalI].getSelectedItem());
             });
@@ -441,26 +481,36 @@ public class EditControlSideDialog extends SideDialogView {
             // Meaning the internalChanges bool is useless here.
 
             if (mCurrentlyEditedButton instanceof ControlDrawer) {
-                ((ControlDrawer) mCurrentlyEditedButton).drawerData.orientation = ControlDrawerData.intToOrientation(mOrientationSpinner.getSelectedItemPosition());
+                ControlDrawer drawer = (ControlDrawer) mCurrentlyEditedButton;
+                ControlDrawerData.Orientation orientation = ControlDrawerData.intToOrientation(mOrientationSpinner.getSelectedItemPosition());
+                if (drawer.drawerData.orientation == orientation) return;
+                drawer.drawerData.orientation = orientation;
                 ((ControlDrawer) mCurrentlyEditedButton).syncButtons();
+                markModified();
             }
         });
 
         mDisplayInGameCheckbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (internalChanges) return;
+            if (mCurrentlyEditedButton.getProperties().displayInGame == isChecked) return;
             mCurrentlyEditedButton.getProperties().displayInGame = isChecked;
+            markModified();
         });
 
         mDisplayInMenuCheckbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (internalChanges) return;
+            if (mCurrentlyEditedButton.getProperties().displayInMenu == isChecked) return;
             mCurrentlyEditedButton.getProperties().displayInMenu = isChecked;
+            markModified();
         });
 
         mSelectStrokeColor.setOnClickListener(v -> {
             mColorSelector.setAlphaEnabled(false);
             mColorSelector.setColorSelectionListener(color -> {
+                if (mCurrentlyEditedButton.getProperties().strokeColor == color) return;
                 mCurrentlyEditedButton.getProperties().strokeColor = color;
                 mCurrentlyEditedButton.setBackground();
+                markModified();
             });
             appearColor(isAtRight(), mCurrentlyEditedButton.getProperties().strokeColor);
         });
@@ -468,8 +518,10 @@ public class EditControlSideDialog extends SideDialogView {
         mSelectBackgroundColor.setOnClickListener(v -> {
             mColorSelector.setAlphaEnabled(true);
             mColorSelector.setColorSelectionListener(color -> {
+                if (mCurrentlyEditedButton.getProperties().bgColor == color) return;
                 mCurrentlyEditedButton.getProperties().bgColor = color;
                 mCurrentlyEditedButton.setBackground();
+                markModified();
             });
             appearColor(isAtRight(), mCurrentlyEditedButton.getProperties().bgColor);
         });
@@ -482,7 +534,13 @@ public class EditControlSideDialog extends SideDialogView {
         } catch (NumberFormatException e) {
             Log.e("EditControlPopup", e.toString());
         }
+        if (Float.isNaN(out) || Float.isInfinite(out)) return -1;
         return out;
+    }
+
+    private void markModified() {
+        ControlLayout layout = mCurrentlyEditedButton.getControlLayoutParent();
+        if (layout != null) layout.setModified(true);
     }
 
     public void setCurrentlyEditedButton(ControlInterface button) {

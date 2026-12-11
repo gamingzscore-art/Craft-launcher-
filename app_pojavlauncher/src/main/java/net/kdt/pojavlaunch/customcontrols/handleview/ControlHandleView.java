@@ -13,7 +13,9 @@ import androidx.annotation.Nullable;
 import androidx.core.content.res.ResourcesCompat;
 
 import net.kdt.pojavlaunch.R;
+import net.kdt.pojavlaunch.customcontrols.ControlData;
 import net.kdt.pojavlaunch.customcontrols.buttons.ControlInterface;
+import net.kdt.pojavlaunch.customcontrols.ControlJoystickData;
 
 public class ControlHandleView extends View {
     public ControlHandleView(Context context) {
@@ -79,8 +81,15 @@ public class ControlHandleView extends View {
                 System.out.println(getY() - mView.getControlView().getY());
 
 
-                mView.getProperties().setWidth(getX() - mView.getControlView().getX());
-                mView.getProperties().setHeight(getY() - mView.getControlView().getY());
+                float width = Math.max(ControlData.getMinimumSizePx(), getX() - mView.getControlView().getX());
+                float height = Math.max(ControlData.getMinimumSizePx(), getY() - mView.getControlView().getY());
+                if (mView.getProperties() instanceof ControlJoystickData) {
+                    width = Math.max(ControlData.getMinimumSizePx(), Math.min(width, height));
+                    height = width;
+                }
+                mView.getProperties().setWidth(width);
+                mView.getProperties().setHeight(height);
+                mView.getControlLayoutParent().setModified(true);
                 mView.regenerateDynamicCoordinates();
                 break;
         }

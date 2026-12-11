@@ -129,6 +129,8 @@ public interface ControlInterface extends View.OnLongClickListener, GrabListener
     default void setDynamicX(String dynamicX) {
         getProperties().dynamicX = dynamicX;
         getControlView().setX(getProperties().insertDynamicPos(dynamicX));
+        ControlLayout layout = getControlLayoutParent();
+        if (layout != null && layout.getModifiable()) layout.setModified(true);
     }
 
     /**
@@ -139,6 +141,8 @@ public interface ControlInterface extends View.OnLongClickListener, GrabListener
     default void setDynamicY(String dynamicY) {
         getProperties().dynamicY = dynamicY;
         getControlView().setY(getProperties().insertDynamicPos(dynamicY));
+        ControlLayout layout = getControlLayoutParent();
+        if (layout != null && layout.getModifiable()) layout.setModified(true);
     }
 
     /**
@@ -148,10 +152,11 @@ public interface ControlInterface extends View.OnLongClickListener, GrabListener
      * @return The equation as a String
      */
     default String generateDynamicX(float x) {
-        if (x + (getProperties().getWidth() / 2f) > CallbackBridge.physicalWidth / 2f) {
-            return (x + getProperties().getWidth()) / CallbackBridge.physicalWidth + " * ${screen_width} - ${width}";
+        int screenWidth = Math.max(1, CallbackBridge.physicalWidth);
+        if (x + (getProperties().getWidth() / 2f) > screenWidth / 2f) {
+            return (x + getProperties().getWidth()) / screenWidth + " * ${screen_width} - ${width}";
         } else {
-            return x / CallbackBridge.physicalWidth + " * ${screen_width}";
+            return x / screenWidth + " * ${screen_width}";
         }
     }
 
@@ -162,10 +167,11 @@ public interface ControlInterface extends View.OnLongClickListener, GrabListener
      * @return The equation as a String
      */
     default String generateDynamicY(float y) {
-        if (y + (getProperties().getHeight() / 2f) > CallbackBridge.physicalHeight / 2f) {
-            return (y + getProperties().getHeight()) / CallbackBridge.physicalHeight + " * ${screen_height} - ${height}";
+        int screenHeight = Math.max(1, CallbackBridge.physicalHeight);
+        if (y + (getProperties().getHeight() / 2f) > screenHeight / 2f) {
+            return (y + getProperties().getHeight()) / screenHeight + " * ${screen_height} - ${height}";
         } else {
-            return y / CallbackBridge.physicalHeight + " * ${screen_height}";
+            return y / screenHeight + " * ${screen_height}";
         }
     }
 

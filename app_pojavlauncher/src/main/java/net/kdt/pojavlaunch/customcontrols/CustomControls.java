@@ -3,6 +3,7 @@ import android.content.*;
 
 import androidx.annotation.Keep;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.*;
 import net.kdt.pojavlaunch.*;
@@ -61,7 +62,16 @@ public class CustomControls {
 	}
 
 	
+	public static boolean isRuntimeDefaultPath(String path) throws IOException {
+		if (path == null || Tools.CTRLDEF_FILE == null) return false;
+		return new File(path).getCanonicalFile().equals(new File(Tools.CTRLDEF_FILE).getCanonicalFile());
+	}
+
 	public void save(String path) throws IOException {
+		if (isRuntimeDefaultPath(path)) {
+			throw new IOException("The runtime default control layout cannot be overwritten");
+		}
+
 		//Current version is the V3.2 so the version as to be marked as 8 !
 		version = 8;
 

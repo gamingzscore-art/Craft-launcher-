@@ -9,7 +9,6 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.Build;
 import android.util.AttributeSet;
-import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
@@ -38,6 +37,8 @@ import net.kdt.pojavlaunch.prefs.LauncherPreferences;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -69,7 +70,15 @@ public class ControlLayout extends FrameLayout {
 
 
 	public void loadLayout(String jsonPath) throws IOException, JsonSyntaxException {
-		CustomControls layout = LayoutConverter.loadAndConvertIfNecessary(jsonPath);
+		CustomControls layout;
+		if (CustomControls.isRuntimeDefaultPath(jsonPath) && !new File(jsonPath).exists()) {
+			try (InputStreamReader reader = new InputStreamReader(
+					getContext().getAssets().open("default.json"), StandardCharsets.UTF_8)) {
+				layout = Tools.GLOBAL_GSON.fromJson(reader, CustomControls.class);
+			}
+		} else {
+			layout = LayoutConverter.loadAndConvertIfNecessary(jsonPath);
+		}
 		if(layout != null) {
 			loadLayout(layout);
 			updateLoadedFileName(jsonPath);
@@ -82,7 +91,12 @@ public class ControlLayout extends FrameLayout {
 	public void loadLayout(CustomControls controlLayout) {
 		boolean sanitizedModified = false;
 		if(controlLayout != null) {
-			sanitizedModified = LayoutSanitizer.sanitizeLayout(controlLayout);
+			if (Float.isNaN(controlLayout.scaledAt) || Float.isInfinite(controlLayout.scaledAt)
+					|| controlLayout.scaledAt <= 0) {
+				controlLayout.scaledAt = 100f;
+				sanitizedModified = true;
+			}
+			if (LayoutSanitizer.sanitizeLayout(controlLayout)) sanitizedModified = true;
 		}
 		if(mActionRow == null){
 			mActionRow = new ActionRow(getContext());
@@ -229,7 +243,8 @@ public class ControlLayout extends FrameLayout {
 		//because if frames will slowly go down after many control changes it will be warm and bad
 	}
 
-	public void saveLayout(String path) throws Exception {
+	public void saveLayout(String path) throws IOException {
+		if (mLayout == null) throw new IOException("No control layout is loaded");
 		mLayout.save(path);
 		setModified(false);
 	}
@@ -240,7 +255,9 @@ public class ControlLayout extends FrameLayout {
 	}
 
 	public float getLayoutScale(){
-		return mLayout.scaledAt;
+		return mLayout != null && mLayout.scaledAt > 0
+				&& !Float.isNaN(mLayout.scaledAt) && !Float.isInfinite(mLayout.scaledAt)
+				? mLayout.scaledAt : 100f;
 	}
 
 	public CustomControls getLayout(){
@@ -300,6 +317,7 @@ public class ControlLayout extends FrameLayout {
     @Override
     public void onViewRemoved(View child) {
         super.onViewRemoved(child);
+		if (mModifiable && mLayout != null && child instanceof ControlInterface) setModified(true);
         if(child instanceof ControlInterface && mControlDialog != null){
 			mControlDialog.disappearColor();
             mControlDialog.disappear(false);
@@ -433,10 +451,8 @@ public class ControlLayout extends FrameLayout {
 		if(mHandleView != null) mHandleView.hide();
 	}
 
-	public void save(String path){
-		try {
-			mLayout.save(path);
-		} catch (IOException e) {Log.e("ControlLayout", "Failed to save the layout at:" + path);}
+	public void save(String path) throws IOException {
+		saveLayout(path);
 	}
 
 
@@ -474,12 +490,16 @@ public class ControlLayout extends FrameLayout {
 	}
 
 	public void updateLoadedFileName(String path) {
-		path = path.replace(Tools.CTRLMAP_PATH, ".");
-		path = path.substring(0, path.length() - 5);
-		mLayoutFileName = path;
+		String fileName = new File(path).getName();
+		mLayoutFileName = fileName.endsWith(".json")
+				? fileName.substring(0, fileName.length() - 5) : fileName;
 	}
 
 	public String saveToDirectory(String name) throws Exception{
+		if (name == null || name.trim().isEmpty() || !name.equals(new File(name).getName())
+				|| name.contains("\\") || name.equals(".") || name.equals("..")) {
+			throw new IOException("Invalid control layout name");
+		}
 		String jsonPath = Tools.CTRLMAP_PATH + "/" + name + ".json";
 		saveLayout(jsonPath);
 		return jsonPath;
@@ -489,11 +509,13 @@ public class ControlLayout extends FrameLayout {
 		private final AlertDialog mDialog;
 		private final EditText mEditText;
 		private final EditorExitable mListener;
+		private final Runnable mAfterSave;
 
-		public OnClickExitListener(AlertDialog mDialog, EditText mEditText, EditorExitable mListener) {
+		public OnClickExitListener(AlertDialog mDialog, EditText mEditText, EditorExitable mListener, Runnable afterSave) {
 			this.mDialog = mDialog;
 			this.mEditText = mEditText;
 			this.mListener = mListener;
+			this.mAfterSave = afterSave;
 		}
 
 		@Override
@@ -507,14 +529,19 @@ public class ControlLayout extends FrameLayout {
 				String jsonPath = saveToDirectory(mEditText.getText().toString());
 				Toast.makeText(context, context.getString(R.string.global_save) + ": " + jsonPath, Toast.LENGTH_SHORT).show();
 				mDialog.dismiss();
+				if (mAfterSave != null) mAfterSave.run();
 				if(mListener != null) mListener.exitEditor();
 			} catch (Throwable th) {
-				Tools.showError(context, th, mListener != null);
+				Tools.showError(context, th);
 			}
 		}
 	}
 
 	public void openSaveDialog(EditorExitable editorExitable) {
+		openSaveDialog(editorExitable, null);
+	}
+
+	private void openSaveDialog(EditorExitable editorExitable, Runnable afterSave) {
 		final Context context = getContext();
 		final EditText edit = new EditText(context);
 		edit.setSingleLine();
@@ -529,11 +556,34 @@ public class ControlLayout extends FrameLayout {
 		final AlertDialog dialog = builder.create();
 		dialog.setOnShowListener(dialogInterface -> {
 			dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-					.setOnClickListener(new OnClickExitListener(dialog, edit, null));
+					.setOnClickListener(new OnClickExitListener(dialog, edit, null, afterSave));
 			if(editorExitable != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
-					.setOnClickListener(new OnClickExitListener(dialog, edit, editorExitable));
+					.setOnClickListener(new OnClickExitListener(dialog, edit, editorExitable, null));
 		});
 		dialog.show();
+	}
+
+	private void requestLayoutLoad(String path, Runnable afterLoad) {
+		Runnable loadLayout = () -> {
+			try {
+				loadLayout(path);
+				if (afterLoad != null) afterLoad.run();
+			} catch (IOException | JsonSyntaxException e) {
+				Tools.showError(getContext(), e);
+			}
+		};
+		if (!mIsModified) {
+			loadLayout.run();
+			return;
+		}
+
+		new AlertDialog.Builder(getContext())
+				.setTitle(R.string.global_load)
+				.setMessage(R.string.customctrl_unsaved_changes)
+				.setPositiveButton(R.string.global_save, (dialog, which) -> openSaveDialog(null, loadLayout))
+				.setNeutralButton(R.string.global_discard, (dialog, which) -> loadLayout.run())
+				.setNegativeButton(android.R.string.cancel, null)
+				.show();
 	}
 
 	public void openLoadDialog() {
@@ -549,11 +599,7 @@ public class ControlLayout extends FrameLayout {
 
 			@Override
 			public void onFileSelected(File file, String path) {
-				try {
-					loadLayout(path);
-				}catch (IOException e) {
-					Tools.showError(getContext(), e);
-				}
+				requestLayoutLoad(path, null);
 				dialog.dismiss();
 			}
 		});
@@ -573,12 +619,10 @@ public class ControlLayout extends FrameLayout {
 
 			@Override
 			public void onFileSelected(File file, String path) {
-				try {
+				requestLayoutLoad(path, () -> {
 					LauncherPreferences.DEFAULT_PREF.edit().putString("defaultCtrl", path).apply();
-					LauncherPreferences.PREF_DEFAULTCTRL_PATH = path;loadLayout(path);
-				}catch (IOException|JsonSyntaxException e) {
-					Tools.showError(getContext(), e);
-				}
+					LauncherPreferences.PREF_DEFAULTCTRL_PATH = path;
+				});
 				dialog.dismiss();
 			}
 		});

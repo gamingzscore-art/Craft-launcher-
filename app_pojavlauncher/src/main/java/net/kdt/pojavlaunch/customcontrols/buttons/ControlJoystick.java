@@ -133,6 +133,9 @@ public class ControlJoystick extends View implements ControlInterface {
     @Override
     public void setProperties(ControlData properties, boolean changePos) {
         mControlData = (ControlJoystickData) properties;
+        float size = Math.min(mControlData.getWidth(), mControlData.getHeight());
+        mControlData.setWidth(size);
+        mControlData.setHeight(size);
         mControlData.isHideable = true;
         ControlInterface.super.setProperties(properties, changePos);
 
